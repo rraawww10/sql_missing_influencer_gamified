@@ -92,6 +92,7 @@ export function openDb(file) {
       student_id TEXT PRIMARY KEY,
       name       TEXT NOT NULL,
       email      TEXT NOT NULL,           -- given at sign-up; "forgot password" codes go here
+      phone      TEXT NOT NULL DEFAULT '', -- WhatsApp number given at sign-up (since 2026-11-26); '' = none on file
       pw_hash    TEXT NOT NULL,           -- scrypt, hex; the password itself is never stored
       pw_salt    TEXT NOT NULL,
       temp       INTEGER NOT NULL DEFAULT 0,   -- 1 = a temporary password from the teacher: must be changed at the next log-in
@@ -119,6 +120,7 @@ export function openDb(file) {
   if (!st.has('last_login_at')) db.exec('ALTER TABLE students ADD COLUMN last_login_at TEXT');    // last time they entered it
   if (!st.has('logins')) db.exec('ALTER TABLE students ADD COLUMN logins INTEGER NOT NULL DEFAULT 0');
   if (!st.has('email')) db.exec('ALTER TABLE students ADD COLUMN email TEXT');                    // typed at the start (lower-case); "forgot my ID" looks it up
+  if (!cols('accounts').has('phone')) db.exec("ALTER TABLE accounts ADD COLUMN phone TEXT NOT NULL DEFAULT ''");   // WhatsApp number, asked at sign-up
   if (!cols('events').has('raw')) db.exec('ALTER TABLE events ADD COLUMN raw TEXT');              // the event as sent, to restore it on another device
   if (!cols('feedback').has('scale')) db.exec('ALTER TABLE feedback ADD COLUMN scale INTEGER NOT NULL DEFAULT 5');  // 5 = the old 5-star card, 11 = the 11-star ladder
   return db;
@@ -156,6 +158,15 @@ export function normalizeName(v) {
 export function normalizeEmail(v) {
   const e = typeof v === 'string' ? v.trim().toLowerCase() : '';
   return e.length <= 120 && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)*\.[^\s@.]{2,}$/.test(e) ? e : null;
+}
+// A WhatsApp number. An Indian mobile number is 10 digits starting 6-9: spaces, dashes, dots and brackets are dropped and
+// a leading +91, 91 or 0 is removed, so "+91 98765-43210" is stored as "9876543210". A number from another country must
+// start with "+" and its country code and is stored that way ("+14155552671"). Same rule as the game.
+export function normalizePhone(v) {
+  const d = typeof v === 'string' ? v.replace(/[\s().-]/g, '') : '';
+  const m = /^(?:\+?91|0)?([6-9]\d{9})$/.exec(d);
+  if (m) return m[1];
+  return /^\+(?!91)[1-9]\d{7,14}$/.test(d) ? d : null;
 }
 // The email is optional here (a game build from before it was asked sends none): a request without one keeps the
 // stored email, a request with one replaces it. The stored email is never sent back (this route is public).
@@ -450,6 +461,8 @@ export class Analytics {
       FROM events e WHERE 1=1 ${s.sql}
       GROUP BY e.student_id`, s.params);
     const names = new Map(this.all('SELECT student_id, COALESCE(name, entered_name) AS name, batch, entered_name, registered_at, last_login_at, logins, email FROM students').map((r) => [r.student_id, r]));
+    // the WhatsApp number lives with the account (a roster "replace" empties `students`, not `accounts`)
+    const phones = new Map(this.all("SELECT student_id, phone FROM accounts WHERE phone <> ''").map((r) => [r.student_id, r.phone]));
     const completed = this.completedBySession(f);
     const journeys = this.journeys(f);
     const scores = this.episodeScores();
@@ -461,7 +474,7 @@ export class Analytics {
       const done = completed.get(r.student_id) ?? new Set();
       return {
         student_id: r.student_id, name: n?.name ?? null, batch: n?.batch ?? null, is_guest: !!r.is_guest,
-        entered_name: n?.entered_name ?? null, email: n?.email ?? null, registered_at: n?.registered_at ?? null, logins: n?.logins ?? 0,
+        entered_name: n?.entered_name ?? null, email: n?.email ?? null, phone: phones.get(r.student_id) ?? null, registered_at: n?.registered_at ?? null, logins: n?.logins ?? 0,
         level, level_title: this.cat.get(level)?.title ?? (r.saw_briefing ? 'Briefing' : '—'),
         level_status: !level ? 'briefing' : done.has(level) ? 'completed' : 'in progress',
         episodes_done: r.episodes_done, beats_done: r.beats_done, progress_pct: pct(r.beats_done, total),
@@ -884,14 +897,15 @@ export class Analytics {
   // roster students who never opened the game (so the admin can nudge them)
   notStarted(f = {}) {
     const params = f.batch ? [f.batch] : [];
-    return this.all(`SELECT student_id, COALESCE(name, entered_name) AS name, batch, registered_at, email FROM students s
+    return this.all(`SELECT student_id, COALESCE(name, entered_name) AS name, batch, registered_at, email,
+        (SELECT NULLIF(a.phone, '') FROM accounts a WHERE a.student_id = s.student_id) AS phone FROM students s
       WHERE ${f.batch ? 'batch = ? AND' : ''} NOT EXISTS (SELECT 1 FROM events e WHERE e.student_id = s.student_id) ORDER BY name`, params);
   }
 
   exportCsv(f = {}) {
     // new columns go at the END, so the positions of the existing ones never change
     const cols = ['student_id', 'name', 'batch', 'level', 'level_title', 'level_status', 'episodes_done', 'progress_pct', 'minutes', 'active_days',
-      'attempts', 'tasks_passed', 'accuracy_pct', 'hints', 'traps', 'clues', 'first_seen', 'last_seen', 'email', 'score_pct'];
+      'attempts', 'tasks_passed', 'accuracy_pct', 'hints', 'traps', 'clues', 'first_seen', 'last_seen', 'email', 'score_pct', 'phone'];
     const q = csvCell;
     const rows = this.students(f).map((r) => ({ ...r, minutes: Math.round(r.seconds / 60) }));
     for (const r of this.notStarted(f)) rows.push({ ...r, level: 0, level_title: 'Not started', level_status: 'not started', episodes_done: 0, progress_pct: 0, minutes: 0 });

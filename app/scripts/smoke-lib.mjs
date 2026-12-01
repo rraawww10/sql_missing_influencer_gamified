@@ -69,11 +69,12 @@ export async function playBeats(f, pack, solutions, hooks = {}) {
 // The start screen comes before everything. Browser checks that aren't about it seed an identity before any page script
 // runs (works for iframes too when called on a context); smoke.mjs fills the real form once.
 //   * a build WITHOUT a server asks name + NxtWave ID + email (signIn below)
-//   * a build WITH a server has accounts: signUp once (name + email; the ID is made from the email) and logIn (email; no password, no OTP)
+//   * a build WITH a server has accounts: signUp once (name + email + WhatsApp number; the ID is made from the email) and logIn (email; no password, no OTP)
 // The email is required: an identity seeded without one would stop at the "Add your email" step, so a student given
 // without an email gets one made from their ID.
 export const TEST_STUDENT = { id: 'SMOKE-001', name: 'Smoke Tester', email: 'smoke-001@example.com' };
 export const emailOf = (who) => who.email ?? `${who.id.toLowerCase()}@example.com`;
+export const phoneOf = (who) => who.phone ?? '9876500001';   // the WhatsApp number sign-up asks for (a made-up test number)
 export async function seedIdentity(target, who = TEST_STUDENT) {
   await target.addInitScript((w) => {
     try { if (!localStorage.getItem('tmi.identity.v1')) localStorage.setItem('tmi.identity.v1', JSON.stringify({ ...w, at: new Date().toISOString() })); } catch { /* opaque origin */ }
@@ -96,13 +97,14 @@ export async function signIn(f, who = TEST_STUDENT) {
   await f.getByRole('button', { name: /Open the case file/ }).click();
   if (!f.__noSkipIntro) await skipIntro(f);
 }
-// An account build (no password, no OTP, no NxtWave ID): sign up once with name + any personal email. An empty form is refused first.
+// An account build (no password, no OTP, no NxtWave ID): sign up once with name + any personal email + WhatsApp number. An empty form is refused first.
 export async function signUp(f, who = TEST_STUDENT) {
   await f.getByRole('tab', { name: 'Sign up' }).click();
   await f.getByRole('button', { name: 'Start playing' }).click();                            // empty form: every error shown
-  for (const msg of [/Please type your name/, /Please type your email/]) await f.getByText(msg).waitFor();
+  for (const msg of [/Please type your name/, /Please type your email/, /Please type your 10-digit WhatsApp number/]) await f.getByText(msg).waitFor();
   await f.getByLabel('Your name').fill(who.name);
   await f.getByLabel('Personal email').fill(emailOf(who).toUpperCase());                     // stored lower-case
+  await f.getByLabel('WhatsApp number').fill(`+91 ${phoneOf(who).slice(0, 5)} ${phoneOf(who).slice(5)}`);   // stored as the 10 digits
   await f.getByRole('button', { name: 'Start playing' }).click();
   if (!f.__noSkipIntro) await skipIntro(f);
 }

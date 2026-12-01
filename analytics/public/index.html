@@ -274,7 +274,7 @@ details.ep .inner{padding:8px 12px 12px;overflow-x:auto}
 
   <section id="tab-students" hidden>
     <div class="toolbar">
-      <input type="search" id="q" placeholder="Search name, ID or email">
+      <input type="search" id="q" placeholder="Search name, ID, email or phone">
       <div class="seg" id="stuSeg" role="group" aria-label="Show"></div>
       <span class="faint" id="count"></span>
     </div>
@@ -576,13 +576,13 @@ function renderStudents() {
     f, (v) => { state.stuFilter = v; renderStudents(); });
   const table = $('#studentsTable');
   if (f === 'notstarted') {
-    const rows = state.notStarted.filter((r) => !q || `${r.name} ${r.student_id} ${r.email ?? ''}`.toLowerCase().includes(q));
+    const rows = state.notStarted.filter((r) => !q || `${r.name} ${r.student_id} ${r.email ?? ''} ${r.phone ?? ''}`.toLowerCase().includes(q));
     $('#count').textContent = `${rows.length}`;
-    table.innerHTML = `<thead><tr><th class="nosort">Student</th><th class="nosort">NxtWave ID</th><th class="nosort">Signed up</th><th class="nosort">Batch</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-id="${esc(r.student_id)}"><td><b>${esc(r.name ?? '-')}</b>${r.email ? `<div class="faint">${esc(r.email)}</div>` : ''}</td><td>${esc(r.student_id)}</td><td>${ago(r.registered_at)}</td><td>${esc(r.batch ?? '-')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Everyone has started.</td></tr>'}</tbody>`;
+    table.innerHTML = `<thead><tr><th class="nosort">Student</th><th class="nosort">NxtWave ID</th><th class="nosort">Signed up</th><th class="nosort">Batch</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-id="${esc(r.student_id)}"><td><b>${esc(r.name ?? '-')}</b>${r.email || r.phone ? `<div class="faint">${[r.email, r.phone].filter(Boolean).map(esc).join(' · ')}</div>` : ''}</td><td>${esc(r.student_id)}</td><td>${ago(r.registered_at)}</td><td>${esc(r.batch ?? '-')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Everyone has started.</td></tr>'}</tbody>`;
     table.querySelectorAll('tr[data-id]').forEach((tr) => tr.onclick = () => openStudent(tr.dataset.id));
     return;
   }
-  let rows = state.students.filter((r) => !q || `${r.name ?? ''} ${r.student_id} ${r.email ?? ''}`.toLowerCase().includes(q));
+  let rows = state.students.filter((r) => !q || `${r.name ?? ''} ${r.student_id} ${r.email ?? ''} ${r.phone ?? ''}`.toLowerCase().includes(q));
   if (f === 'need') rows = rows.filter((r) => state.need.has(r.student_id));
   if (f === 'active') rows = rows.filter((r) => Date.parse(r.last_seen) >= weekAgo());
   if (f === 'inactive') rows = rows.filter((r) => Date.parse(r.last_seen) < weekAgo() && r.episodes_done < 13);
@@ -595,7 +595,7 @@ function renderStudents() {
   table.innerHTML = `<thead><tr>${COLS.map(([k, l, c, t]) => `<th class="${c ?? ''}" data-k="${k}" aria-sort="${key === k ? (dir > 0 ? 'ascending' : 'descending') : 'none'}"${t ? ` data-tip="${esc(t)}"` : ''}>${l}</th>`).join('')}</tr></thead>
     <tbody>${rows.map((r) => { const st = lastStars(r), need = state.need.get(r.student_id) ?? [];
       return `<tr class="click" data-id="${esc(r.student_id)}">
-      <td><b>${esc(r.name ?? r.student_id)}</b>${r.is_guest ? ' <span class="chip mute">guest</span>' : ''}<div class="faint">${esc(r.student_id)}${r.batch ? ` · ${esc(r.batch)}` : ''}</div></td>
+      <td><b>${esc(r.name ?? r.student_id)}</b>${r.is_guest ? ' <span class="chip mute">guest</span>' : ''}<div class="faint">${esc(r.student_id)}${r.phone ? ` · ${esc(r.phone)}` : ''}${r.batch ? ` · ${esc(r.batch)}` : ''}</div></td>
       <td>${journey(r.journey, r.level, false, r.scores)}</td>
       <td class="r">${pbar(r.progress_pct)}</td><td class="r" data-tip="${esc(tierCount(r.scores))}">${r.scores?.some(Boolean) ? `${r.score_pct}%` : '<span class="faint">-</span>'}</td><td class="r">${dur(r.seconds)}</td>
       <td class="r">${r.attempts ? `${r.accuracy_pct}%` : '-'}</td><td class="r">${r.hints || '-'}</td>
@@ -671,7 +671,7 @@ async function openStudent(id) {
   const name = d.name ?? d.entered_name ?? d.student_id;
   $('#dHead').innerHTML = `<span class="av">${esc(initials(name))}</span>
     <div style="flex:1;min-width:0"><div id="dTitle" style="font-weight:700;font-size:17px">${esc(name)}</div>
-      <div class="faint" style="font-size:12.5px">${[d.student_id, d.email, d.batch].filter(Boolean).map(esc).join(' · ')}</div>
+      <div class="faint" style="font-size:12.5px">${[d.student_id, d.email, d.phone, d.batch].filter(Boolean).map(esc).join(' · ')}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
         <span class="chip ${d.has_account ? 'good' : 'mute'}">${ic(d.has_account ? 'check' : 'x')}${d.has_account ? 'Signed up' : 'Not signed up yet'}</span>
         ${d.logins ? `<span class="chip mute">${ic('login')}${d.logins} log-in${d.logins === 1 ? '' : 's'}</span>` : ''}

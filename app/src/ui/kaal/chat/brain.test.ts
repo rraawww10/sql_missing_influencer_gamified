@@ -80,7 +80,7 @@ const GAME: [string, string][] = [
   ['continue button is grey', 'continuelocked'], ['can I skip this task', 'skip'], ['what are the buttons on the top bar', 'topbar'],
   // saving and signing in
   ['How is my progress saved?', 'saving'], ['can I stop and come back later', 'saving'], ['Can I continue on another computer?', 'othercomputer'], ['can I play on my phone', 'othercomputer'],
-  ['I forgot my NxtWave ID', 'forgotid'], ['how do I recover my id', 'forgotid'], ['Why do you need my email?', 'email'], ['my progress is gone', 'lostprogress'],
+  ['I forgot my NxtWave ID', 'forgotid'], ['how do I recover my id', 'forgotid'], ['Why do you need my email?', 'email'], ['Why do you need my WhatsApp number?', 'whatsapp'], ['why are you asking my mobile number', 'whatsapp'], ['my progress is gone', 'lostprogress'],
   ['how do I switch student', 'switchuser'], ['is there a password', 'signin'], ['how do I sign up', 'signin'], ['what is nxtwave id', 'nxtwaveid'],
   ['I forgot my password', 'forgotpassword'], ['how do I reset my password', 'forgotpassword'], ['my password is not working', 'forgotpassword'], ['i dont remember my password', 'forgotpassword'],
   // sound, feedback
@@ -174,7 +174,9 @@ describe('answers are true to the code', () => {
     expect(await textOf('how is my progress saved')).toMatch(/after every step.*in your account/s);
     expect(await textOf('can I continue on another computer')).toMatch(/log in with your email\. Your episodes/);
     expect(await textOf('why do you need my email')).toMatch(/Any personal email works.*no OTP/s);
-    expect(await textOf('is there a password')).toMatch(/No password and no OTP/);
+    expect(await textOf('is there a password')).toMatch(/No password and no OTP.*name, personal email and WhatsApp number.*log in with just your email/s);
+    expect(await textOf('why do you need my whatsapp number')).toMatch(/once, when you sign up.*contact you about the game.*still log in with your email/s);
+    expect(await textOf('can I play on my phone')).toMatch(/On the other device, log in with your email/);   // the device, not the number
     expect(await textOf('I forgot my password')).toMatch(/no password to remember/);
     expect(await textOf('i forgot my nxtwave id')).toMatch(/personal email you signed up with.*dashboard/s);
     expect(await textOf('how do I switch student')).toContain('“Log out”');

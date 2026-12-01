@@ -55,6 +55,17 @@ export function normalizeEmail(v: string): string | null {
   return e.length <= 120 && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)*\.[^\s@.]{2,}$/.test(e) ? e : null;
 }
 
+// A WhatsApp number, asked once at sign-up (since 2026-11-26) so the team can contact the student. An Indian mobile
+// number is 10 digits starting 6-9: spaces, dashes, dots and brackets are dropped and a leading +91, 91 or 0 is removed,
+// so "+91 98765-43210" becomes "9876543210". A number from another country must start with "+" and its country code
+// and stays that way. Same rule as the server. The number goes to the server only: it is NOT kept on this device.
+export function normalizePhone(v: string): string | null {
+  const d = v.replace(/[\s().-]/g, '');
+  const m = /^(?:\+?91|0)?([6-9]\d{9})$/.exec(d);
+  if (m) return m[1]!;
+  return /^\+(?!91)[1-9]\d{7,14}$/.test(d) ? d : null;
+}
+
 export function loadSavedIdentity(kv: Pick<KV, 'getItem'> = localStorage): SavedIdentity | null {
   try {
     const v = JSON.parse(kv.getItem(KEY) ?? 'null') as Partial<Identity> | null;

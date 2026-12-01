@@ -2,10 +2,13 @@
 //
 // With an analytics server (VITE_ANALYTICS_URL) students log in WITHOUT a password, OTP or any check (the team's choice,
 // 2026-11-19). Since 2026-11-24 (the team asked) there is NO NxtWave ID either:
-//   * Sign up (first time)   name + personal email (any provider); the server's student ID is made from the email
+//   * Sign up (first time)   name + personal email (any provider) + WhatsApp number; the server's student ID is made from the email
 //                            (idFromEmail), or is the ?user_id= one when the platform names the student
 //   * Log in                 the email; an unknown one goes to Sign up with it filled in. A student who signed up with a
 //                            NxtWave ID before this can still type that ID in the same box (not advertised).
+// Since 2026-11-26 (the team wants a way to contact students) Sign up also asks the student's WORKING WHATSAPP NUMBER,
+// once: required, stored on the server with the name and email, not kept on this device and never sent back. Log in is
+// unchanged (the email, no password).
 // The server's session token is stored with the identity (adapters/identity.ts) and sent with everything. After logging
 // in, the student's history is pulled into this device (adapters/serverSync.ts) so episodes, points, clues, an unfinished
 // episode and feedback carry over; every later page load refreshes it first.
@@ -15,7 +18,7 @@
 // Class names the stylesheet themes: gate, gate-card, gate-head, gate-tabs, gate-field, gate-pass, gate-required,
 // gate-err, gate-ok, gate-note, gate-wait, linkish (a text-style button).
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { altIdFromEmail, clearIdentity, idFromEmail, loadSavedIdentity, normalizeEmail, normalizeId, normalizeName, saveIdentity, setCurrentIdentity,
+import { altIdFromEmail, clearIdentity, idFromEmail, loadSavedIdentity, normalizeEmail, normalizeId, normalizeName, normalizePhone, saveIdentity, setCurrentIdentity,
   type Identity, type SavedIdentity } from '../../adapters/identity';
 import type { RecoverResult, RestoreResult } from '../../adapters/serverSync';
 import type { AccountApi, AccountError, AccountResult } from '../../adapters/account';
@@ -43,6 +46,7 @@ type Phase =
   | { k: 'loading'; who: Identity; first: boolean; returning?: boolean } | { k: 'ready' };
 
 const EMAIL_ERR = 'Please type your email, like name@example.com.';
+const PHONE_ERR = 'Please type your 10-digit WhatsApp number, like 98765 43210. Outside India? Start with + and your country code.';
 const RELOGIN_KEY = 'tmi.relogin';   // set by the app when the server stops accepting this device's login
 
 export function IdentityGate({ deps, children }: { deps: GateDeps; children: ReactNode }) {
@@ -142,6 +146,7 @@ function AuthScreen({ api, urlId, mode, notice, prefill, onDone }: {
   const [who, setWho] = useState(urlId ?? (prefill?.email || prefill?.id) ?? '');
   const [name, setName] = useState(prefill?.name ?? '');
   const [email, setEmail] = useState(prefill?.email ?? '');
+  const [phone, setPhone] = useState('');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ReactNode>(null);
@@ -152,7 +157,7 @@ function AuthScreen({ api, urlId, mode, notice, prefill, onDone }: {
   const lockId = !!urlId;   // the platform names the student
   // the log-in box takes the email; an old NxtWave ID (no "@") still works for students who signed up with one
   const whoTrim = who.trim(), whoIsEmail = whoTrim.includes('@'), whoOk = whoIsEmail ? normalizeEmail(whoTrim) : normalizeId(whoTrim);
-  const nameOk = normalizeName(name), emailOk = normalizeEmail(email);
+  const nameOk = normalizeName(name), emailOk = normalizeEmail(email), phoneOk = normalizePhone(phone);
   const idOk = urlId ? normalizeId(urlId) : emailOk ? idFromEmail(emailOk) : null;
   const go = (v: Mode) => { setView(v); setTried(false); setErr(null); setInfo(null); };
   const run = async (call: () => Promise<AccountResult>) => {
@@ -179,11 +184,11 @@ function AuthScreen({ api, urlId, mode, notice, prefill, onDone }: {
   };
   const submitSignup = async (e: FormEvent) => {
     e.preventDefault(); setTried(true);
-    if (busy || !nameOk || !emailOk || !idOk) return;
+    if (busy || !nameOk || !emailOk || !phoneOk || !idOk) return;
     const r = await run(async () => {
-      const first = await api.signup({ id: idOk, name: nameOk, email: emailOk });
+      const first = await api.signup({ id: idOk, name: nameOk, email: emailOk, phone: phoneOk });
       // the email's ID belongs to an old account made with the email typed as a NxtWave ID: use the second-choice ID
-      if (!first.ok && first.error === 'no-account' && !urlId) return api.signup({ id: altIdFromEmail(emailOk), name: nameOk, email: emailOk });
+      if (!first.ok && first.error === 'no-account' && !urlId) return api.signup({ id: altIdFromEmail(emailOk), name: nameOk, email: emailOk, phone: phoneOk });
       return first;
     });
     if (r && !r.ok) setErr(MSG[r.error]);
@@ -228,7 +233,7 @@ function AuthScreen({ api, urlId, mode, notice, prefill, onDone }: {
       {view === 'signup' && (
         <form className="gate-card" onSubmit={submitSignup} noValidate aria-labelledby="gate-title">
           {tabs}
-          {head('Join the case', 'First time here? Tell us your name and email. Next time, just your email.')}
+          {head('Join the case', 'First time here? Tell us your name, email and WhatsApp number. Next time, just your email.')}
           {messages}
           <div className="gate-field">
             <label htmlFor="gate-name"><span>Your name</span></label>
@@ -237,6 +242,7 @@ function AuthScreen({ api, urlId, mode, notice, prefill, onDone }: {
             {tried && !nameOk && <small id="gate-name-err" className="gate-err">Please type your name (letters and spaces, at least 2).</small>}
           </div>
           <EmailField value={email} onChange={setEmail} bad={tried && !emailOk} account />
+          <PhoneField value={phone} onChange={setPhone} bad={tried && !phoneOk} />
           <button className="btn primary big" type="submit" disabled={busy}>{busy ? 'Starting…' : 'Start playing'}</button>
           <p className="muted small gate-note">Played before? <button type="button" className="linkish" onClick={() => go('login')}>Log in</button></p>
         </form>
@@ -257,6 +263,20 @@ function EmailField({ value, onChange, bad, autoFocus, account = false }: { valu
         autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="e.g. priya.sharma@gmail.com"
         aria-invalid={bad} aria-describedby={bad ? 'gate-email-note gate-email-err' : 'gate-email-note'} />
       {bad && <small id="gate-email-err" className="gate-err">{EMAIL_ERR}</small>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- the WhatsApp number, asked once at sign-up (the team contacts students on it)
+function PhoneField({ value, onChange, bad }: { value: string; onChange(v: string): void; bad: boolean }) {
+  return (
+    <div className="gate-field">
+      <label htmlFor="gate-phone"><span>Working WhatsApp number</span></label>
+      <small id="gate-phone-note" className="gate-required"><strong>Required.</strong> We may contact you on it about the game.</small>
+      <input id="gate-phone" type="tel" inputMode="tel" required value={value} onChange={(e) => onChange(e.target.value)} maxLength={20}
+        autoComplete="tel" placeholder="e.g. 98765 43210"
+        aria-invalid={bad} aria-describedby={bad ? 'gate-phone-note gate-phone-err' : 'gate-phone-note'} />
+      {bad && <small id="gate-phone-err" className="gate-err">{PHONE_ERR}</small>}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 // Zero dependencies: Node 22+ (node:http + the built-in node:sqlite). One SQLite file holds everything.
 //
 //   STUDENT LOG-IN (auth.mjs, no password) - an ID with an account is read or written only with a token of that ID:
-//   POST /api/account/signup         { student_id, name, email } → { token, … }   (an ID that has an account is just logged in)
+//   POST /api/account/signup         { student_id, name, email, phone } → { token, … }   (an ID that has an account is just logged in; the phone is stored, never sent back)
 //   POST /api/account/login          { who } = NxtWave ID or sign-up email → { token, student_id, name, email }   (404 = sign up first)
 //   POST /api/account/logout         { token }
 //

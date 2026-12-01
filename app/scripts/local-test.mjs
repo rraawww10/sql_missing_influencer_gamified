@@ -66,7 +66,7 @@ setTimeout(() => console.log(`
  Game - case map       http://localhost:${MAP_PORT}/
  Game - as on S3       http://localhost:${SHIP_PORT}/intro/index.html   (episodes: /s01/index.html … /s13/index.html)
 
- Students SIGN UP once on the start screen (name + NxtWave ID), later LOG IN with the NxtWave ID (no password, no email). All episodes are open.
+ Students SIGN UP once on the start screen (name + email + WhatsApp number), later LOG IN with the email (no password). All episodes are open.
  Test students already in the database (log in with the ID):
    NWTEST01  Riya Kapoor   registered, never played          → fresh start
    NWTEST02  Arjun Mehta   episode 1 stopped at step 7       → "Continue where I left off"

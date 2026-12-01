@@ -280,6 +280,13 @@ describe('accounts (adapters/account.ts)', () => {
     expect(calls[0]).toEqual({ path: '/api/account/signup', body: { student_id: 'NW1001', name: 'Priya Sharma', email: 'priya@gmail.com' } });
   });
 
+  it('sign up sends the WhatsApp number too; the account that comes back never carries it', async () => {
+    const { api, calls } = server({ '/api/account/signup': [200, OK] });
+    const r = await api.signup({ id: 'NW1001', name: 'Priya Sharma', email: 'priya@gmail.com', phone: '9876543210' });
+    expect(calls[0].body).toEqual({ student_id: 'NW1001', name: 'Priya Sharma', email: 'priya@gmail.com', phone: '9876543210' });
+    expect(r).toEqual({ ok: true, account: { id: 'NW1001', name: 'Priya Sharma', email: 'priya@gmail.com', token: TOKEN, returning: false } });
+  });
+
   it('log in sends the NxtWave ID or email; every refusal becomes a reason the start screen can explain', async () => {
     const { api, calls } = server({ '/api/account/login': [200, { ...OK, returning: true }] });
     expect((await api.login(' priya@gmail.com ')).ok).toBe(true);

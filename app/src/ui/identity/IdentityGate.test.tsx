@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// The start screen. With a server: sign up once (name + any personal email; the ID is made from it), then log in with the email (no password, no OTP). Without a server: name + NxtWave ID + email, as before.
+// The start screen. With a server: sign up once (name + any personal email + WhatsApp number; the ID is made from the email), then log in with the email (no password, no OTP).
+// Without a server: name + NxtWave ID + email, as before.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -95,7 +96,7 @@ describe('log in', () => {
 });
 
 describe('sign up', () => {
-  it('asks only name and any personal email (no NxtWave ID, no password, no OTP); the ID is made from the email', async () => {
+  it('asks name, any personal email and the WhatsApp number (no NxtWave ID, no password, no OTP); the ID is made from the email', async () => {
     const d = deps(), user = userEvent.setup();
     open(d);
     await user.click(screen.getByRole('tab', { name: 'Sign up' }));
@@ -104,12 +105,35 @@ describe('sign up', () => {
     await user.click(screen.getByRole('button', { name: 'Start playing' }));
     expect(screen.getByText(/Please type your name/)).toBeTruthy();
     expect(screen.getByText(/Please type your email/)).toBeTruthy();
+    expect(screen.getByText(/Please type your 10-digit WhatsApp number/)).toBeTruthy();
     expect(d.account!.signup).not.toHaveBeenCalled();
     await type(user, 'Your name', 'Priya Sharma');
     await type(user, 'Personal email', 'Priya.Sharma+db@Gmail.com');
+    // the WhatsApp number is required: without it, and with a wrong one, nothing is sent
+    await user.click(screen.getByRole('button', { name: 'Start playing' }));
+    for (const bad of ['12345', '5876543210', '98765 432101']) {
+      await type(user, 'Working WhatsApp number', bad);
+      await user.click(screen.getByRole('button', { name: 'Start playing' }));
+      expect(screen.getByText(/Please type your 10-digit WhatsApp number/)).toBeTruthy();
+    }
+    expect(d.account!.signup).not.toHaveBeenCalled();
+    expect(screen.queryByText('the game')).toBeNull();
+    await type(user, 'Working WhatsApp number', '+91 98765-43210');
     await user.click(screen.getByRole('button', { name: 'Start playing' }));
     expect(await screen.findByText('the game')).toBeTruthy();
-    expect(d.account!.signup).toHaveBeenCalledWith({ id: 'PRIYA.SHARMA_DB@GMAIL.COM', name: 'Priya Sharma', email: 'priya.sharma+db@gmail.com' });
+    expect(d.account!.signup).toHaveBeenCalledWith({ id: 'PRIYA.SHARMA_DB@GMAIL.COM', name: 'Priya Sharma', email: 'priya.sharma+db@gmail.com', phone: '9876543210' });
+    expect(JSON.stringify(localStorage)).not.toContain('9876543210');           // the number is not kept on the device
+  });
+
+  it('log in is unchanged: just the email, and the WhatsApp number is not asked there', async () => {
+    const d = deps(), user = userEvent.setup();
+    open(d);
+    expect(screen.queryByLabelText('Working WhatsApp number')).toBeNull();
+    await type(user, 'Email', 'priya@gmail.com');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByText('the game')).toBeTruthy();
+    expect(d.account!.login).toHaveBeenCalledWith('priya@gmail.com');
+    expect(d.account!.signup).not.toHaveBeenCalled();
   });
 
   it('an email typed as a NxtWave ID in the old sign up blocks its first-choice ID: sign up retries with the second-choice ID', async () => {
@@ -119,6 +143,7 @@ describe('sign up', () => {
     await user.click(screen.getByRole('tab', { name: 'Sign up' }));
     await type(user, 'Your name', 'Rishu Raj');
     await type(user, 'Personal email', 'rishuraj.singh@nxtwave.co.in');
+    await type(user, 'Working WhatsApp number', '9876543210');
     await user.click(screen.getByRole('button', { name: 'Start playing' }));
     expect(await screen.findByText('the game')).toBeTruthy();
     expect(signup.mock.calls.map((c) => c[0].id)).toEqual(['RISHURAJ.SINGH@NXTWAVE.CO.IN', 'RISHURAJ.SINGH.AT.NXTWAVE.CO.IN']);
@@ -129,7 +154,7 @@ describe('sign up', () => {
     open(deps());
     expect(screen.getByLabelText('Email').id).toBe('gate-who');
     await user.click(screen.getByRole('tab', { name: 'Sign up' }));
-    for (const [label, id] of [['Your name', 'gate-name'], ['Personal email', 'gate-email']])
+    for (const [label, id] of [['Your name', 'gate-name'], ['Personal email', 'gate-email'], ['Working WhatsApp number', 'gate-phone']])
       expect(screen.getByLabelText(label).id).toBe(id);
   });
 });
@@ -179,9 +204,10 @@ describe('already logged in on this device', () => {
     await user.click(screen.getByRole('tab', { name: 'Sign up' }));
     await type(user, 'Your name', 'Priya Sharma');
     await type(user, 'Personal email', 'priya@gmail.com');
+    await type(user, 'Working WhatsApp number', '98765 43210');
     await user.click(screen.getByRole('button', { name: 'Start playing' }));
     expect(await screen.findByText('the game')).toBeTruthy();
-    expect(d.account!.signup).toHaveBeenCalledWith({ id: 'NW5005', name: 'Priya Sharma', email: 'priya@gmail.com' });
+    expect(d.account!.signup).toHaveBeenCalledWith({ id: 'NW5005', name: 'Priya Sharma', email: 'priya@gmail.com', phone: '9876543210' });
   });
 });
 

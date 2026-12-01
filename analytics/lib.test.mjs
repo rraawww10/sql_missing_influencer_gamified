@@ -217,12 +217,12 @@ test('identify with an email: validated, stored lower-case, shown on the dashboa
   assert.equal(a.students().find((s) => s.student_id === 'NW9').email, null);       // played, never gave an email
   assert.equal(a.student('NW1001').email, 'priya@gmail.com');
   const csv = a.exportCsv().split('\n').map((l) => l.split(','));
-  assert.deepEqual(csv[0].slice(-2), ['email', 'score_pct']);              // new columns go at the end
+  assert.deepEqual(csv[0].slice(-3), ['email', 'score_pct', 'phone']);     // new columns go at the end (phone: 2026-11-26)
   assert.deepEqual(csv[0].slice(0, 4), ['student_id', 'name', 'batch', 'level']);   // the old columns stay where they were
-  assert.equal(csv[0].length, 20);
-  assert.equal(csv.find((r) => r[0] === 'NW1001').at(-2), 'priya@gmail.com');
-  assert.equal(csv.find((r) => r[0] === 'NW9').at(-2), '');
-  assert.equal(csv.find((r) => r[0] === 'NW0002').at(-2), 'ravi@mail.college.ac.in');   // not started, still exported with the email
+  assert.equal(csv[0].length, 21);
+  assert.equal(csv.find((r) => r[0] === 'NW1001').at(-3), 'priya@gmail.com');
+  assert.equal(csv.find((r) => r[0] === 'NW9').at(-3), '');
+  assert.equal(csv.find((r) => r[0] === 'NW0002').at(-3), 'ravi@mail.college.ac.in');   // not started, still exported with the email
 });
 
 test('identify without an email keeps the stored one; a new email replaces it', () => {

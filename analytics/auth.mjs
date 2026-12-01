@@ -2,7 +2,11 @@
 // with name + NxtWave ID and then logs in with the NxtWave ID. An email is optional: when one is given at sign-up, logging
 // in with it works too (kept for the email log-in planned for a later version). Node built-ins only.
 //
-//   accounts            one row per student who signed up: name and email given at sign-up (kept apart from `students`,
+// Since 2026-11-26 (the team wants a way to contact students) sign-up also takes the student's WhatsApp number. It is
+// stored with the account, written once (a number on file is never replaced from the game), shown to the team on the
+// dashboard and in its CSV export, and NEVER sent back to the game. Log-in is unchanged: nobody logs in with it.
+//
+//   accounts            one row per student who signed up: name, email and phone (kept apart from `students`,
 //                       which a roster "replace" empties). pw_hash / pw_salt / temp are left empty (from the password version).
 //   student_sessions    who is logged in where: a random token per device, stored as its SHA-256. Logging in on a second
 //                       device adds a row.
@@ -11,7 +15,7 @@
 // (authorize()). Without passwords this only keeps out requests that never logged in: anyone who types a student's
 // NxtWave ID or email gets in as that student (the team's choice).
 import crypto from 'node:crypto';
-import { normalizeEmail, normalizeId, normalizeName } from './lib.mjs';
+import { normalizeEmail, normalizeId, normalizeName, normalizePhone } from './lib.mjs';
 
 const sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
 
@@ -98,16 +102,23 @@ export function login(db, body) {
   return { ok: true, student_id: me.id, name: me.name, email: me.email, token: newSession(db, me.id), returning: true };
 }
 
-// First time: name + NxtWave ID (an email is optional). An ID that already has an account is simply logged in.
+// First time: name + ID, with the email and the WhatsApp number the game asks for (the server still takes a sign-up
+// without them, so an older game build keeps working). An ID that already has an account is simply logged in: its name
+// and email stay, and the number given now is kept only when the account had none.
 export function signup(db, body) {
   const id = normalizeId(body?.student_id), name = normalizeName(body?.name);
   const given = body?.email != null && body.email !== '', email = given ? normalizeEmail(body.email) : '';
+  const phoned = body?.phone != null && body.phone !== '', phone = phoned ? normalizePhone(body.phone) : '';
   if (!id) return { error: 'bad id' };
   if (!name) return { error: 'bad name' };
   if (given && !email) return { error: 'bad email' };
-  if (hasAccount(db, id)) return login(db, { who: id });
+  if (phoned && !phone) return { error: 'bad phone' };
   const now = new Date().toISOString();
-  db.prepare("INSERT OR IGNORE INTO accounts (student_id, name, email, pw_hash, pw_salt, created_at, updated_at) VALUES (?,?,?,'','',?,?)").run(id, name, email, now, now);
+  if (hasAccount(db, id)) {
+    if (phone) db.prepare("UPDATE accounts SET phone = ?, updated_at = ? WHERE student_id = ? AND phone = ''").run(phone, now, id);
+    return login(db, { who: id });
+  }
+  db.prepare("INSERT OR IGNORE INTO accounts (student_id, name, email, phone, pw_hash, pw_salt, created_at, updated_at) VALUES (?,?,?,?,'','',?,?)").run(id, name, email, phone, now, now);
   const returning = welcome(db, id, name, email, now);
   return { ok: true, student_id: id, name, email, token: newSession(db, id), returning };
 }

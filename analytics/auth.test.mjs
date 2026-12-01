@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { openDb, ingest, identify, Analytics, loadCatalogue } from './lib.mjs';
+import { openDb, ingest, identify, history, normalizePhone, Analytics, loadCatalogue } from './lib.mjs';
 import { signup, login, logout, authorize, sessionOf, hasAccount, studentOf } from './auth.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +54,64 @@ test('no email needed: sign up with name + ID, log in with the ID; a stored emai
   assert.equal(login(db, { who: 'NW5005' }).email, 'meera@x.com');
   assert.equal(signup(db, { student_id: 'NW5005', name: 'Meera Iyer' }).email, 'meera@x.com');
   assert.equal(db.prepare('SELECT email FROM students WHERE student_id = ?').get('NW5005').email, 'meera@x.com');
+});
+
+// ---------------------------------------------------------------- the WhatsApp number (2026-11-26)
+test('WhatsApp numbers: an Indian mobile number in any common spelling is stored as 10 digits; other countries need "+" and the country code', () => {
+  for (const ok of ['9876543210', ' 98765 43210 ', '+91 98765-43210', '919876543210', '09876543210', '(+91) 98765.43210'])
+    assert.equal(normalizePhone(ok), '9876543210', ok);
+  assert.equal(normalizePhone('6000000000'), '6000000000');
+  assert.equal(normalizePhone('9123456789'), '9123456789');       // starts with 91 but is a full number by itself
+  assert.equal(normalizePhone('+1 (415) 555-2671'), '+14155552671');
+  assert.equal(normalizePhone('+971 50 123 4567'), '+971501234567');
+  for (const bad of ['', '12345', '5876543210', '98765432101', '987654321', '+91 98765', '+91 5876543210', '14155552671', '+0123456789', '+1234567', '98765x3210', 'priya@gmail.com', null, undefined, 9876543210])
+    assert.equal(normalizePhone(bad), null, String(bad));
+});
+
+test('sign up with a WhatsApp number: stored with the account and never sent back; log-in is unchanged', () => {
+  const db = openDb(':memory:');
+  const r = signup(db, { ...PRIYA, phone: '+91 98765 43210' });
+  // the reply is exactly what it was before the number was asked: nothing about the phone goes back to the game
+  assert.deepEqual({ ...r, token: 'x' }, { ok: true, student_id: 'NW1001', name: 'Priya Sharma', email: 'priya@gmail.com', token: 'x', returning: false });
+  assert.equal(db.prepare('SELECT phone FROM accounts WHERE student_id = ?').get('NW1001').phone, '9876543210');
+  assert.equal(signup(openDb(':memory:'), { ...PRIYA, phone: '12345' }).error, 'bad phone');
+  const again = login(db, { who: 'priya@gmail.com' });
+  assert.deepEqual({ ...again, token: 'x' }, { ok: true, student_id: 'NW1001', name: 'Priya Sharma', email: 'priya@gmail.com', token: 'x', returning: true });
+  assert.equal(JSON.stringify(history(db, 'NW1001')).includes('9876543210'), false);
+  assert.equal(login(db, { who: '9876543210' }).error, 'no account');   // nobody logs in with a phone number
+});
+
+test('the WhatsApp number is written once: a later sign-up with the same ID fills an empty one, and never replaces one', () => {
+  const db = openDb(':memory:');
+  signup(db, PRIYA);                                                    // signed up before the number was asked
+  assert.equal(db.prepare('SELECT phone FROM accounts WHERE student_id = ?').get('NW1001').phone, '');
+  assert.equal(signup(db, { ...PRIYA, phone: '98765 43210' }).returning, true);
+  assert.equal(db.prepare('SELECT phone FROM accounts WHERE student_id = ?').get('NW1001').phone, '9876543210');
+  signup(db, { ...PRIYA, phone: '9000000003' });
+  assert.equal(db.prepare('SELECT phone FROM accounts WHERE student_id = ?').get('NW1001').phone, '9876543210');
+  assert.equal(signup(db, { ...PRIYA, phone: 'abc' }).error, 'bad phone');
+});
+
+test('the dashboard shows the WhatsApp number: students list, not-started list and the CSV export (last column)', () => {
+  const db = openDb(':memory:');
+  signup(db, { ...PRIYA, phone: '9876543210' });                                  // never played
+  signup(db, { student_id: 'NW2002', name: 'Ravi Kumar', email: 'ravi@x.com', phone: '9000000005' });
+  ingest(db, [ev('lms:NW2002', 'r-1')]);
+  signup(db, { student_id: 'NW4004', name: 'No Phone' });
+  const a = new Analytics(db, loadCatalogue(path.join(HERE, '..', 'content', 'sessions')));
+  assert.equal(a.students().find((r) => r.student_id === 'NW2002').phone, '9000000005');
+  assert.equal(a.student('NW2002').phone, '9000000005');
+  const idle = a.notStarted();
+  assert.equal(idle.find((r) => r.student_id === 'NW1001').phone, '9876543210');
+  assert.equal(idle.find((r) => r.student_id === 'NW4004').phone, null);
+  const [head, ...lines] = a.exportCsv().split('\n');
+  assert.equal(head.split(',').at(-1), 'phone');
+  assert.equal(lines.find((l) => l.startsWith('NW2002,')).split(',').at(-1), '9000000005');
+  assert.equal(lines.find((l) => l.startsWith('NW1001,')).split(',').at(-1), '9876543210');
+  assert.equal(lines.find((l) => l.startsWith('NW4004,')).split(',').at(-1), '');
+  // the number stays with the account when a roster upload replaces the student list
+  a.saveRoster([{ student_id: 'NW7', name: 'Roster Kid', batch: 'B1' }], true);
+  assert.equal(a.students().find((r) => r.student_id === 'NW2002').phone, '9000000005');
 });
 
 test('a student from before accounts logs in with the ID (a name on file is enough); their progress is still theirs', () => {
@@ -133,6 +191,14 @@ test('HTTP: log in by ID or email; a student\'s record is read or written only w
   assert.equal((await post('/api/events', { events: [ev('lms:NW7777', 'legacy-1'), ev('guest:abc', 'g-1')] })).status, 200);
   const cookie = (await fetch(`${API}/api/login`, { method: 'POST', body: JSON.stringify({ password: 'teacher' }) })).headers.get('set-cookie').split(';')[0];
   assert.equal((await (await fetch(`${API}/api/admin/students/NW1001`, { headers: { cookie } })).json()).has_account, true);
+  // sign-up with a WhatsApp number: stored, shown to the team on the dashboard and in the export, never sent back to the game
+  const sana = await post('/api/account/signup', { student_id: 'NW8008', name: 'Sana Khan', email: 'sana@x.com', phone: '+91 90000-00008' });
+  assert.deepEqual([sana.status, sana.json.ok, JSON.stringify(sana.json).includes('9000000008')], [200, true, false]);
+  assert.equal((await post('/api/account/signup', { student_id: 'NW8009', name: 'Bad Phone', phone: 'abc' })).status, 400);
+  assert.equal(JSON.stringify((await post('/api/history', { student_id: 'NW8008', token: sana.json.token })).json).includes('9000000008'), false);
+  assert.equal((await (await fetch(`${API}/api/admin/students?fresh=1`, { headers: { cookie } })).json()).not_started.find((r) => r.student_id === 'NW8008').phone, '9000000008');
+  assert.match(await (await fetch(`${API}/api/admin/export.csv`, { headers: { cookie } })).text(), /^student_id,.*,phone\n[^]*\nNW8008,.*,9000000008(\n|$)/);
+
   assert.equal((await post('/api/account/logout', { token: priya.token })).status, 200);
   assert.equal((await post('/api/history', { student_id: 'NW1001', token: priya.token })).status, 401);
 });

@@ -23,7 +23,7 @@ const solutions = (n) => JSON.parse(fs.readFileSync(path.join(CONTENT, `solution
 
 const API_PORT = 8799, WEB_PORT = 4181;
 const API = `http://localhost:${API_PORT}`, BASE = `http://localhost:${WEB_PORT}`;
-const STUDENT = { id: 'ASHA.VERMA@EXAMPLE.COM', name: 'Asha Verma', email: 'asha.verma@example.com' };   // sign up is name + email; the ID is made from the email
+const STUDENT = { id: 'ASHA.VERMA@EXAMPLE.COM', name: 'Asha Verma', email: 'asha.verma@example.com', phone: '9876512345' };   // sign up is name + email + WhatsApp number; the ID is made from the email
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tmi-e2e-'));
 const children = [];
 const start = (cmd, args, opts, ready) => new Promise((resolve, reject) => {
@@ -56,7 +56,7 @@ try {
   pa.on('pageerror', (e) => errors.push(e.message));
   await pa.goto(`${BASE}/`);
   pa.__noSkipIntro = true;                                                // this test plays the intro instead of skipping it
-  await signUp(pa, STUDENT);                                              // a new student signs up once: name + email
+  await signUp(pa, STUDENT);                                              // a new student signs up once: name + email + WhatsApp number
   // first visit: the "How to play" intro opens by itself; play it, see the scenes and captions move on, then close it
   await pa.getByRole('button', { name: 'Play the intro' }).click();
   await pa.locator('.iv-caption').getByText(/I'm your assistant on this case/).waitFor();
@@ -73,6 +73,7 @@ try {
   ok(true, 'first visit: the "How to play" intro opens by itself, plays its scenes with captions, and closes');
   await pa.locator('.who-chip b').getByText(STUDENT.name, { exact: true }).first().waitFor();
   ok(await pa.evaluate(() => JSON.parse(localStorage.getItem('tmi.identity.v1')).id) === STUDENT.id, 'start screen: name + email stored (the ID is the upper-cased email)');
+  ok(!JSON.stringify(await pa.evaluate(() => ({ ...localStorage }))).includes(STUDENT.phone), 'the WhatsApp number is not kept in the browser');
 
   await pa.goto(`${BASE}/#/s/1`);
   await pa.getByRole('button', { name: /Start the episode/ }).click();
@@ -148,6 +149,8 @@ try {
   const row = list.students.find((s) => s.student_id === STUDENT.id);
   ok(row && row.name === STUDENT.name && !row.is_guest, 'student listed (ID made from the email) with the typed name');
   ok(row.email === STUDENT.email, 'the personal email from sign-up is stored (lower-cased)');
+  ok(row.phone === STUDENT.phone, `the WhatsApp number from sign-up is on the dashboard (typed as "+91 98765 12345", stored as ${row.phone})`);
+  ok(new RegExp(`\\n${STUDENT.id},.*,${STUDENT.phone}(\\n|$)`).test(await (await fetch(`${API}/api/admin/export.csv`, { headers: { cookie } })).text()), 'and in the CSV export (last column)');
   ok(row.episodes_done === 1 && row.level === 2 && row.beats_done > pack(1).beats.length, `progress: ${row.episodes_done} episode solved, ${row.beats_done} steps done, now on episode ${row.level}`);
   ok(row.seconds > 0, `active time recorded: ${row.seconds} s`);
   ok(row.scores[0] && row.scores[0].pct > 0 && row.scores[0].max === 21 && row.score_pct > 0, `dashboard: episode 1 score ${row.scores[0]?.pct}% (${row.scores[0]?.tier} badge), game score ${row.score_pct}%`);
